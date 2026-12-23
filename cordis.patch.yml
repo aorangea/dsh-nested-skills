@@ -1,0 +1,8 @@
+# dsh-nested-skills bundle patch.
+#
+# Registers the host plugin that contributes skill candidates nested below the
+# configured skill roots. It complements the built-in filesystem provider; the
+# built-in provider remains responsible for top-level skills.
+- insert:
+    - id: nested-skills
+      name: 'dsh-nested-skills'

@@ -1,0 +1,33 @@
+{
+  "name": "dsh-nested-skills",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Loads SKILL.md bundles nested below DSH skill roots (for example ~/.agents/skills/category/name/SKILL.md) as host-side skills without duplicating top-level entries.",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "test"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dsh": {
+    "runtime": "host",
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "license": "MIT"
+}
