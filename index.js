@@ -27,6 +27,7 @@ import {
   resolve,
   sep,
 } from 'node:path'
+import z from '@deepseek-ai/schemastery'
 import { parse as parseYaml } from 'yaml'
 
 /** Cordis plugin name. */
@@ -48,6 +49,56 @@ const DEFAULTS = {
   maxDepth: 16,
   followSymlinks: false,
   rankOffset: 10,
+}
+
+const VOLATILE_CONFIG_KEYS = [
+  'includeDefaultRoots',
+  'watch',
+  'watchIntervalMs',
+  'maxDepth',
+  'followSymlinks',
+  'rankOffset',
+  'agentsHome',
+  'dshHome',
+  'customSkillDirs',
+  'ignoreDirectories',
+]
+
+/**
+ * DSH configuration schema. Editable fields are volatile so the plugin detail
+ * page can update the running provider without remounting it. `providerName`
+ * stays ordinary because it is the provider's registration identity in the
+ * skills registry; changing it reloads the plugin.
+ */
+export const Config = z.object({
+  providerName: z.string().pattern(/^[a-z][a-z0-9-]*$/).default(DEFAULTS.providerName),
+  includeDefaultRoots: z.boolean().default(DEFAULTS.includeDefaultRoots).volatile(),
+  watch: z.boolean().default(DEFAULTS.watch).volatile(),
+  watchIntervalMs: z.number().step(1).min(50).max(600000).default(DEFAULTS.watchIntervalMs).volatile(),
+  maxDepth: z.number().step(1).min(2).max(128).default(DEFAULTS.maxDepth).volatile(),
+  followSymlinks: z.boolean().default(DEFAULTS.followSymlinks).volatile(),
+  rankOffset: z.number().step(1).min(0).max(100000).default(DEFAULTS.rankOffset).volatile(),
+  agentsHome: z.string().default('').volatile(),
+  dshHome: z.string().default('').volatile(),
+  customSkillDirs: z.array(z.string()).default([]).volatile(),
+  ignoreDirectories: z.array(z.string()).default([]).volatile(),
+})
+
+/** Read the current values behind a schema-parsed (or plain) configuration. */
+export function readConfigValues(rawConfig = {}) {
+  if (rawConfig === null || rawConfig === undefined) rawConfig = {}
+  if (typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
+    throw new TypeError('[dsh-nested-skills] config must be an object')
+  }
+  const get = key => {
+    const field = rawConfig[key]
+    return field !== null && typeof field === 'object' && typeof field.get === 'function'
+      ? field.get()
+      : field
+  }
+  const raw = { providerName: get('providerName') }
+  for (const key of VOLATILE_CONFIG_KEYS) raw[key] = get(key)
+  return raw
 }
 
 /** Write a non-fatal warning without letting a broken logger break discovery. */
@@ -536,15 +587,16 @@ function isPotentialSkillMutation(filePath, config) {
  */
 export class NestedSkillsProvider {
   /**
-   * @param {ReturnType<typeof normalizeConfig>} config
+   * @param {ReturnType<typeof normalizeConfig> | (() => ReturnType<typeof normalizeConfig>)} config
    * @param {{ invalidate(): void, signal?: AbortSignal }} control
    * @param {{ warn(message: string): void }} [logger]
    */
   constructor(config, control, logger = console) {
-    this.config = config
+    this.resolveConfig = typeof config === 'function' ? config : () => config
+    this.config = this.resolveConfig()
     this.control = control
     this.logger = logger
-    this.name = config.providerName
+    this.name = this.config.providerName
     this.disposed = false
     this.timer = undefined
     this.lastSignature = undefined
@@ -558,10 +610,31 @@ export class NestedSkillsProvider {
       control.signal.addEventListener('abort', this.onAbort, { once: true })
     }
 
-    if (config.watch) {
+    if (this.config.watch) {
       this.lastSignature = this.computeSignature()
       this.schedulePoll()
     }
+  }
+
+  /** Apply a freshly normalized configuration without replacing the provider. */
+  reconfigure(nextConfig = this.resolveConfig()) {
+    if (this.disposed) return
+    if (nextConfig.providerName !== this.name) {
+      throw new Error(
+        `[dsh-nested-skills] cannot rename provider "${this.name}" to "${nextConfig.providerName}" while running`,
+      )
+    }
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer)
+      this.timer = undefined
+    }
+    this.config = nextConfig
+    this.lastSignature = undefined
+    if (nextConfig.watch) {
+      this.lastSignature = this.computeSignature()
+      this.schedulePoll()
+    }
+    this.invalidate()
   }
 
   computeSignature() {
@@ -678,12 +751,12 @@ export class NestedSkillsProvider {
  */
 export function apply(ctx, rawConfig = {}) {
   const logger = ctx.logger ?? console
-  const config = normalizeConfig(rawConfig, logger)
+  let config = normalizeConfig(readConfigValues(rawConfig), logger)
   let provider
 
   ctx.skills.registerProvider((control) => {
     provider?.dispose()
-    provider = new NestedSkillsProvider(config, control, logger)
+    provider = new NestedSkillsProvider(() => config, control, logger)
     return provider
   })
 
@@ -695,4 +768,17 @@ export function apply(ctx, rawConfig = {}) {
     if (mutationToolName(actor) === undefined) return
     if (typeof target?.displayPath === 'string') provider?.observeHostMutation(target.displayPath)
   })
+
+  ctx.on('loader/volatile-update', () => {
+    config = normalizeConfig(readConfigValues(rawConfig), logger)
+    provider?.reconfigure(config)
+  })
+
+  // Keep the form on this plugin's detail page instead of duplicating it in
+  // the global Settings page.
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['settings'], (child) => {
+      child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))
+    })
+  }
 }

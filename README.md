@@ -38,7 +38,19 @@ DSH 内置的文件系统技能 provider 只看根目录的第一层，例如：
 - 默认每 `1500ms` 检查一次候选文件的变化信号；模型使用 `write`/`edit` 工具写到嵌套 `SKILL.md` 时会立即触发清单失效刷新。
 - 默认忽略 `.git`、`node_modules`、`.system`、`.sync_temp_dir` 目录，且不跟随目录符号链接。
 
-## 配置（可选）
+## 在插件详情页可视化配置
+
+插件安装并启用后，在 DSH 的「插件」页面打开 **dsh-nested-skills** 或其 `nested-skills` 条目，即可直接在详情页配置：
+
+- 是否包含默认技能根目录
+- 是否监听文件变化、监听间隔、最大扫描深度
+- 是否跟随符号链接、来源排序偏移
+- Agents 主目录、DSH 主目录、自定义技能根目录（每行一个目录）
+- 额外忽略的目录名（每行一个）
+
+点「保存并应用」后会写入 profile 配置并热更新当前运行中的 provider，无需重启 DSH；点「恢复默认」会移除界面管理的字段覆盖，恢复为下面表格中的默认值。`providerName` 是技能注册表中的 provider 身份，不放在可视化表单里，修改它需要重启插件。
+
+## 配置文件方式（可选）
 
 在 DSH 的 profile / bundle 配置中给 `nested-skills` 这个插件条目传 `config`：
 
@@ -48,7 +60,7 @@ DSH 内置的文件系统技能 provider 只看根目录的第一层，例如：
   config:
     includeDefaultRoots: true
     customSkillDirs:
-      - '~/my-skills'
+      - 'D:/my-skills'
       - '~/shared/skills'
     watch: true
     watchIntervalMs: 1500
@@ -80,17 +92,18 @@ DSH 内置的文件系统技能 provider 只看根目录的第一层，例如：
 
 ## 安装
 
-要求 DSH 0.3.x 与 Node.js 20+。把仓库放到本机插件目录（例如 `~/.dsh/plugins/dsh-nested-skills`），然后：
+插件安装位置为 `~/.dsh/plugins/dsh-nested-skills`（本机即 `C:\Users\cc134.WORKSTATION\.dsh\plugins\dsh-nested-skills`；仓库内的 `plugins/dsh-nested-skills` 是开发源），通过 profile 的 `link:` 依赖和 `dsh.profile.bundles` 加载：
 
-1. 在插件目录执行 `npm install --no-audit --no-fund` 安装唯一运行时依赖 `yaml`。
-2. 在 profile 的 `package.json` 的 `dependencies` 中添加 `"dsh-nested-skills": "link:<插件绝对路径>"`，并把 `dsh-nested-skills` 加入该 profile 的 `dsh.profile.bundles`。
-3. 在 profile 目录执行包管理器安装（使用 `link:` 时会同时建立指向插件目录的链接并更新锁文件）。
-4. 重启 DSH（或让宿主重新加载该 host 插件）。
+1. 在插件目录执行 `npm install --no-audit --no-fund` 安装运行时依赖 `yaml` 与 `@deepseek-ai/schemastery`。
+2. 在 profile 的 `package.json` 的 `dependencies` 中添加 `"dsh-nested-skills": "link:<插件绝对路径>"`，并把 `dsh-nested-skills` 加入 `dsh.profile.bundles`。
+3. 在 profile 的 `node_modules` 下创建指向插件目录的 Junction（`pnpm` 的 `link:` 安装会自动完成这一步）。
+4. 同步 `pnpm-lock.yaml` 的 importer 条目或重新执行 profile 安装。
+5. 重启 DSH（或让宿主重新加载该 host 插件）后生效。
 
 ## 验证
 
 ```powershell
-cd <插件目录>
+cd F:\project\dsh_space\plugins\dsh-nested-skills
 npm test
 ```
 
