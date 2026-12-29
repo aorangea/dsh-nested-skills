@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Nested skills",
+    "description": "Discovers SKILL.md bundles nested below DSH skill roots through a host skill provider without duplicating top-level skills. Use the plugin details page to configure roots and scan options; changes apply without restarting DSH."
+  }
+}
